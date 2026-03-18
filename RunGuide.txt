@@ -1,0 +1,198 @@
+================================================================================
+  IFSIncCalcs — RUN GUIDE
+================================================================================
+
+
+PREREQUISITES
+-------------
+  - .NET 8.0 SDK (or later) must be installed.
+    Download: https://dotnet.microsoft.com/download
+  - Verify installation:  dotnet --version
+
+
+BUILD
+-----
+  Open a terminal in the IFSIncCalcs folder (where IFSIncCalcs.csproj is):
+
+    cd IFSIncCalcs
+    dotnet build
+
+  This produces the executable in bin\Debug\net8.0\
+
+
+RUN
+---
+	
+	1. Prepare Input Files
+
+		1. Check the input folder for sample JSON files.
+
+		2. You can create or copy your own input JSON files into this folder.
+
+		3. Ensure the JSON is valid and follows the expected structure.
+	2. dotnet run -- your_input_file.json
+
+CONSOLE OUTPUT
+--------------
+  The application prints a summary of each stage:
+
+    Reading input from: sample_input.json
+      Parameters: IncDiffLimit=5, DepthIncrement=30, MinNMeas=3, StartDepth=4150, TieMWD=True
+      MWD stations: 27
+      CI readings:  609
+
+    Running calculations...
+      Filtered CI readings: 607
+      Smoothed CI points:   81 (80 with valid data)
+      Interpolated MWD:     74 valid
+      Tied CI points:       74
+      Final survey rows:    101
+      MWD reference rows:   101
+
+    Calc output written to: ...\Calc-Input\calc_output.json
+    Results output written to: ...\results\results_output.json
+
+    Done.
+
+
+================================================================================
+  INPUT JSON STRUCTURE
+================================================================================
+
+  The input file must be a single JSON object with the following fields:
+
+  {
+    "incDiffLimit": 5,           // number — spike filter threshold (degrees)
+    "depthIncrement": 30,        // number — smoothing window width (ft or m)
+    "minNMeas": 3,               // integer — min CI readings per window
+    "startDepth": 4150,          // number — depth where smoothing begins
+    "tieMWD": true,              // boolean — tie CI inclination to MWD?
+
+    "mwdData": [                 // array — MWD survey stations (sparse)
+      {
+        "depth": 4054,           // number — measured depth
+        "inc": 45.35,            // number — inclination (degrees)
+        "az": 40.51              // number — azimuth (degrees, 0=North)
+      },
+      ...
+    ],
+
+    "ciData": [                  // array — continuous inclination readings (dense)
+      {
+        "depth": 3741.748,       // number — measured depth
+        "inc": 53.36             // number — inclination (degrees)
+      },
+      ...
+    ]
+  }
+
+  FIELD DETAILS:
+
+  incDiffLimit   Maximum allowed inclination jump between consecutive CI
+                 readings. Readings with a larger jump are discarded as spikes.
+                 Typical values: 2 to 10 degrees.
+
+  depthIncrement Width of the sliding window for median smoothing.
+                 Typical values: 20 to 50 feet. The smoothed output has one
+                 point every depthIncrement feet.
+
+  minNMeas       Minimum number of filtered CI readings within a depth window
+                 to produce a smoothed output. Windows with fewer readings
+                 are skipped. Typical values: 2 to 5.
+
+  startDepth     Measured depth where smoothed output begins. Data above this
+                 depth is ignored in the smoothing step.
+
+  tieMWD         If true, the smoothed CI inclination is bias-corrected to
+                 agree with MWD inclination at every MWD station. If false,
+                 the raw smoothed CI inclination is used.
+
+  mwdData        Must have at least 2 stations. Stations should be in
+                 ascending depth order. Typical count: 20–50 stations.
+
+  ciData         Dense readings, usually thousands of points.
+                 Should be roughly in ascending depth order.
+                 Typical spacing: 1–5 feet between readings.
+
+
+  NOTES:
+  - JSON property names are case-insensitive (e.g., "IncDiffLimit" or
+    "incdifflimit" will both work).
+  - Comments are allowed (JSON5-style // comments).
+  - Trailing commas are allowed.
+
+
+================================================================================
+  OUTPUT JSON STRUCTURE
+================================================================================
+
+--- calc_output.json ---
+
+  Contains intermediate calculation results (equivalent to the "Calc" sheet
+  in Excel). Used for diagnostics and understanding the calculation pipeline.
+
+  {
+    "FilteredCi": [              // CI readings that passed the spike filter
+      { "Depth": 3741.748, "Inc": 53.36 },
+      ...
+    ],
+    "SmoothedCi": [              // Smoothed CI (one per depth step)
+      {
+        "Depth": 4150,           // Target depth for this window
+        "IncSm": 43.415,         // Median inclination (null if too few readings)
+        "NMeas": 4               // Number of readings in window (null if skipped)
+      },
+      ...
+    ],
+    "InterpolatedMwd": [         // MWD Inc/Az interpolated at smoothed depths
+      {
+        "Depth": 4150,
+        "IncInterp": 43.362,     // MWD inclination at this depth (null if outside range)
+        "AzInterp": 42.026       // MWD azimuth at this depth (null if outside range)
+      },
+      ...
+    ],
+    "TiedInc": [                 // Smoothed CI after MWD bias correction
+      { "Depth": 4150, "IncSmTie": 43.460 },
+      ...
+    ]
+  }
+
+
+--- results_output.json ---
+
+  Contains the final merged survey and MWD reference positions (equivalent
+  to the "Results" sheet in Excel). This is the primary deliverable.
+
+  {
+    "TieMWD": true,              // Whether tie-to-MWD was applied
+
+    "FinalSurvey": [             // Merged final survey rows
+      {
+        "Depth": 4054,           // Measured depth
+        "IncFinal": 45.35,       // Final inclination (degrees)
+        "AzFinal": 40.51,        // Final azimuth (degrees, null beyond MWD range)
+        "North": 0.0,            // Cumulative northing from survey start (null if no position)
+        "East": 0.0,             // Cumulative easting from survey start
+        "TVD": 0.0,              // Cumulative true vertical depth from survey start
+        "IsMwdStation": true     // true = raw MWD row, false = CI smoothed row
+      },
+      ...
+    ],
+
+    "MwdReferenceSurvey": [      // MWD-only reference for comparison
+      {
+        "Depth": 4054,
+        "Inc": 45.35,
+        "Az": 40.51,
+        "North": 0.0,
+        "East": 0.0,
+        "TVD": 0.0
+      },
+      ...
+    ]
+  }
+
+================================================================================
+  END OF RUN GUIDE
+================================================================================
